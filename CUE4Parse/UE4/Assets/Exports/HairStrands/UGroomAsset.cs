@@ -6,6 +6,9 @@ using CUE4Parse.UE4.Objects.Engine;
 using CUE4Parse.UE4.Objects.RenderCore;
 using CUE4Parse.UE4.Readers;
 using CUE4Parse.UE4.Versions;
+using CUE4Parse.Utils;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Converters;
 
 namespace CUE4Parse.UE4.Assets.Exports.HairStrands;
 
@@ -20,7 +23,7 @@ public class UGroomAsset : UObject
     //public FHairStrandsMaterial HairStrandsMaterial;
     //public FHairStrandsLOD HairStrandsLOD;
 
-    enum EClassDataStripFlag : byte
+    public enum EClassDataStripFlag : byte
     {
         CDSF_ImportedStrands = 1,
         CDSF_MinLodData = 2,
@@ -29,27 +32,33 @@ public class UGroomAsset : UObject
         CDSF_MeshesStripped = 16
     };
 
-    public FStripDataFlags ClassDataStripFlags;
-    public FHairGroupPlatformData[] HairGroupsPlatformData;
+    public FStripDataFlags StripFlags;
+    public EClassDataStripFlag ClassDataStripFlags;
+    public FHairGroupPlatformData[] HairGroupsPlatformData = [];
+    public FHairGroupsRendering[] HairGroupsRendering = [];
 
     public override void Deserialize(FAssetArchive Ar, long validPos)
     {
         base.Deserialize(Ar, validPos);
+
+        HairGroupsRendering = GetOrDefault<FHairGroupsRendering[]>(nameof(HairGroupsRendering), []);
+
 #if DEBUG
         Log.Debug(nameof(UGroomAsset));
 #endif
 
         if (FPhysicsObjectVersion.Get(Ar) >= FPhysicsObjectVersion.Type.GroomWithDescription)
         {
-            bool bHasImportedStrands = true;
+            StripFlags = new FStripDataFlags(Ar);
+            bool bHasImportedStrands = true; // true because prior to this version, we assume that groom is created from imported strands
             if (FAnimObjectVersion.Get(Ar) >= FAnimObjectVersion.Type.GroomLODStripping)
             {
-                ClassDataStripFlags = new FStripDataFlags(Ar);
-                bHasImportedStrands = ClassDataStripFlags.IsClassDataStripped((byte)EClassDataStripFlag.CDSF_ImportedStrands);
+                // Strip data keeps flags only when cooking, but the class flags are needed when not cooking
+                ClassDataStripFlags = Ar.Read<EClassDataStripFlag>();
+                bHasImportedStrands = ClassDataStripFlags.HasFlag(EClassDataStripFlag.CDSF_ImportedStrands);
             }
-            Ar.Position += 1; //idk why maybe some game specific
 
-            if (ClassDataStripFlags.IsEditorDataStripped())
+            if (StripFlags.IsEditorDataStripped())
             {
                 HairGroupsPlatformData = Ar.ReadArray(() => new FHairGroupPlatformData(Ar));
             }
@@ -60,6 +69,14 @@ public class UGroomAsset : UObject
         }
     }
 
+    protected internal override void WriteJson(JsonWriter writer, JsonSerializer serializer)
+    {
+        base.WriteJson(writer, serializer);
+
+        writer.WritePropertyName(nameof(HairGroupsPlatformData));
+        serializer.Serialize(writer, HairGroupsPlatformData);
+    }
+
     public class FHairGroupPlatformData
     {
         public FGuides Guides;
@@ -67,17 +84,12 @@ public class UGroomAsset : UObject
         public FCards? Cards;
         public FMeshes? Meshes;
 
-        public void DummySerizalizationForLegacyPurpose(FAssetArchive Ar)
-        {
-            Strands = new FStrands();
-            Guides = new FGuides(Ar);
-        }
-
         public FHairGroupPlatformData(FAssetArchive Ar)
         {
             if (FUE5MainStreamObjectVersion.Get(Ar) < FUE5MainStreamObjectVersion.Type.GroomAssetRemoveInAssetSerialization)
             {
-                DummySerizalizationForLegacyPurpose(Ar);
+                Strands = new FStrands();
+                Guides = new FGuides(Ar);
                 return;
             }
 
@@ -108,8 +120,8 @@ public class UGroomAsset : UObject
 
         public class FStrands
         {
-            public FHairStrandsBulkData BulkData;
-            public FHairStrandsInterpolationBulkData InterpolationBulkData;
+            public FHairStrandsBulkData? BulkData;
+            public FHairStrandsInterpolationBulkData? InterpolationBulkData;
             public FHairStrandsClusterBulkData? ClusterBulkData;
             // Experimental (Optional)
             // public FRenderCurveResourceData CurveResourceData;
@@ -163,14 +175,9 @@ public class UGroomAsset : UObject
             }
         }
 
-        public class FMeshes(FAssetArchive ar)
+        public class FMeshes(FAssetArchive Ar)
         {
-            public FLOD[] LODs = ar.ReadArray(() => new FLOD(ar));
-
-            public class FLOD(FAssetArchive ar)
-            {
-                FHairMeshesBulkData BulkData = new FHairMeshesBulkData(ar);
-            }
+            public FHairMeshesBulkData[] LODs = Ar.ReadArray(() => new FHairMeshesBulkData(Ar));
         }
 
         public class FHairMeshesBulkData
@@ -192,10 +199,11 @@ public class UGroomAsset : UObject
             public FHairMeshesBulkData(FAssetArchive Ar)
             {
                 Positions = Ar.ReadArray<FVector4>();
-                Normals = Ar.ReadArray<FPackedNormal>();// maybe need to xor??
+                Normals = Ar.ReadArray<FPackedNormal>();
+                TensorUtils.Xor(MemoryMarshal.Cast<FPackedNormal, uint>(Normals.AsSpan()), 0x80808080u);
                 UVs = Ar.ReadArray<FVector4>();
                 VertexColors = Ar.Game >= GAME_UE5_6 ? Ar.ReadArray<uint>() : [];
-                Indices = Ar.ReadArray<uint>();;
+                Indices = Ar.ReadArray<uint>();
                 Header = new FHeader(Ar);
             }
         }
@@ -220,6 +228,8 @@ public class UGroomAsset : UObject
             public uint[] Indices;
             public FHeader Header;
 
+            public FVector2D GetAtlasUV(FVector4 uv) => Header.NumUVs > 1 ? new FVector2D(uv.Z, uv.W) : new FVector2D(uv.X, uv.Y);
+
             public struct FHeader(FArchive Ar)
             {
                 public FBox BoundingBox = new(Ar);
@@ -230,7 +240,8 @@ public class UGroomAsset : UObject
             public FHairCardsBulkData(FAssetArchive Ar)
             {
                 Positions = Ar.ReadArray<FVector4>();
-                Normals = Ar.ReadArray<FPackedNormal>();// maybe need to xor??
+                Normals = Ar.ReadArray<FPackedNormal>();
+                TensorUtils.Xor(MemoryMarshal.Cast<FPackedNormal, uint>(Normals.AsSpan()), 0x80808080u);
                 UVs = Ar.ReadArray<FVector4>();
                 Materials = Ar.ReadArray<uint>();
                 VertexColors = Ar.Game >= GAME_UE5_6 ? Ar.ReadArray<uint>() : [];
@@ -361,23 +372,50 @@ public class FHairStrandsInterpolationBulkData : FHairStrandsBulkCommon
     }
 }
 
+[Flags]
+[JsonConverter(typeof(StringEnumConverter))]
+public enum EHairAttribute : uint
+{
+    RootUV                      = 1 << 0,
+    ClumpID                     = 1 << 1,
+    StrandID                    = 1 << 2,
+    PrecomputedGuideWeights     = 1 << 3,
+    Color                       = 1 << 4,
+    Roughness                   = 1 << 5,
+    AO                          = 1 << 6,
+    Width                       = 1 << 7,
+};
+
+[Flags]
+[JsonConverter(typeof(StringEnumConverter))]
+public enum EHairAttributeFlags : uint
+{
+    HasRootUDIM                 = 1 << 0,
+    HasMultipleClumpIDs         = 1 << 1,
+};
+
 public class FHairStrandsBulkData : FHairStrandsBulkCommon
 {
     public FHeader? Header;
     public FData? Data;
 
     [Flags]
+    [JsonConverter(typeof(StringEnumConverter))]
     public enum EDataFlags : uint
     {
-        DataFlags_HasData = 0x1u,               // Contains valid data. Otherwise: Position, Attributes, ... are all empty
-        DataFlags_HasPointAttribute = 0x2,      // Contains point attribute data.
-        DataFlags_HasTranscodedPosition = 0x4u, // Contains transcoded position
-        DataFlags_HasTrimmedCurve = 0x8u,       // Source data had more curves per group than the limit and some curves were trimmed
-        DataFlags_HasTrimmedPoint = 0x10u,      // Source data had more points per curve than the limit and some points were trimmed
-        DataFlags_HasPointMapping = 0x20u,		// Contains platform to source points mapping data
-        DataFlags_HasCurveMapping = 0x40u,		// Contains platform to source curves mapping data
-        DataFlags_HasShuffledCurves = 0x80u,	// Curve data has been shuffled
-        DataFlags_HasExtraEndingPoint = 0x100u	// Curve contains an extra ending control point
+        // UE5.3
+        DataFlags_UE503Has16bitsCurveIndex = 0x02u, // Use 16bits index for vertex to curve mapping
+        DataFlags_UE503HasPointAttribute   = 0x04u, // Contains point attribute data.
+        // UE5.4+
+        DataFlags_HasData                  = 0x01u, // Contains valid data. Otherwise: Position, Attributes, ... are all empty
+        DataFlags_HasPointAttribute        = 0x02u, // Contains point attribute data.
+        DataFlags_HasTranscodedPosition    = 0x04u, // Contains transcoded position
+        DataFlags_HasTrimmedCurve          = 0x08u, // Source data had more curves per group than the limit and some curves were trimmed
+        DataFlags_HasTrimmedPoint          = 0x10u, // Source data had more points per curve than the limit and some points were trimmed
+        DataFlags_HasPointMapping          = 0x20u,	// Contains platform to source points mapping data
+        DataFlags_HasCurveMapping          = 0x40u,	// Contains platform to source curves mapping data
+        DataFlags_HasShuffledCurves        = 0x80u,	// Curve data has been shuffled
+        DataFlags_HasExtraEndingPoint      = 0x100u	// Curve contains an extra ending control point
     };
 
     public class FHeader(FArchive Ar)
@@ -386,22 +424,23 @@ public class FHairStrandsBulkData : FHairStrandsBulkCommon
         public uint PointCount = Ar.Read<uint>();
         public float MaxLength = Ar.Read<float>();
         public float MaxRadius = Ar.Read<float>();
-        public FBox BoundingBox = new FBox(Ar);
+        public FBox BoundingBox = new(Ar);
         public uint MinPointPerCurve = Ar.Read<uint>();
         public uint MaxPointPerCurve = Ar.Read<uint>();
         public uint AvgPointPerCurve = Ar.Read<uint>();
         public EDataFlags Flags = Ar.Read<EDataFlags>();
+        public FHairStrandsCommonDatas.FHash Hash = Ar.Game >= GAME_UE5_8 ? Ar.Read<FHairStrandsCommonDatas.FHash>() : new FHairStrandsCommonDatas.FHash();
         public uint[] CurveAttributeOffsets = Ar.ReadArray<uint>(UGroomAsset.HAIR_CURVE_ATTRIBUTE_COUNT);
         public uint[] PointAttributeOffsets = Ar.ReadArray<uint>(UGroomAsset.HAIR_POINT_ATTRIBUTE_COUNT);
-        public uint ImportedAttributes = Ar.Read<uint>();
-        public uint ImportedAttributeFlags = Ar.Read<uint>();
+        public EHairAttribute ImportedAttributes = Ar.Read<EHairAttribute>();
+        public EHairAttributeFlags ImportedAttributeFlags = Ar.Read<EHairAttributeFlags>();
         /** Imported (Source) point/curve info */
         public uint SourceCurveCount = Ar.Game >= GAME_UE5_6 ? Ar.Read<uint>() : 0;
         public uint SourcePointCount = Ar.Game >= GAME_UE5_6 ? Ar.Read<uint>() : 0;
         public uint[] CurveToPointCount = Ar.ReadArray<uint>();
-        public float[] CoverageScales = Ar.ReadArray<float>();
-        public FStrides Strides = new FStrides(Ar);
-        public FTranscoding Transcoding = Ar.Read<FTranscoding>();
+        public float[] CoverageScales = Ar.Game >= GAME_UE5_4 ? Ar.ReadArray<float>() : [];
+        public FStrides Strides = new(Ar);
+        public FTranscoding Transcoding = Ar.Game >= GAME_UE5_4 ? Ar.Read<FTranscoding>() : new FTranscoding();
 
         [StructLayout(LayoutKind.Sequential, Pack = 4)]
         public struct FTranscoding
@@ -434,14 +473,14 @@ public class FHairStrandsBulkData : FHairStrandsBulkCommon
                 PointToCurveChunkStride = Ar.Read<uint>();
                 CurveAttributeChunkStride = Ar.Read<uint>();
                 PointAttributeChunkStride = Ar.Read<uint>();
-                TranscodedPositionChunkStride = Ar.Read<uint>();
+                TranscodedPositionChunkStride = Ar.Game >= GAME_UE5_4 ? Ar.Read<uint>() : 0;
                 CurveMappingStride = Ar.Game >= GAME_UE5_6 ? Ar.Read<uint>() : 0;
                 PointMappingStride = Ar.Game >= GAME_UE5_6 ? Ar.Read<uint>() : 0;
 
-                PointToCurveChunkElementCount = Ar.Read<uint>();
+                PointToCurveChunkElementCount = Ar.Game >= GAME_UE5_4 ? Ar.Read<uint>() : 0;
                 CurveAttributeChunkElementCount = Ar.Read<uint>();
                 PointAttributeChunkElementCount = Ar.Read<uint>();
-                TranscodedPositionChunkElementCount = Ar.Read<uint>();
+                TranscodedPositionChunkElementCount = Ar.Game >= GAME_UE5_4 ? Ar.Read<uint>() : 0;
             }
         }
     }
@@ -451,16 +490,19 @@ public class FHairStrandsBulkData : FHairStrandsBulkCommon
         public FByteBulkData? Positions;
         public FByteBulkData? TranscodedPositions;
         public FByteBulkData CurveAttributes;
-        public FByteBulkData PointAttributes;
+        public FByteBulkData? PointAttributes;
         public FByteBulkData PointToCurve;
         public FByteBulkData Curves;
-        public FByteBulkData PointMapping;
-        public FByteBulkData CurveMapping;
+        public FByteBulkData? PointMapping;
+        public FByteBulkData? CurveMapping;
 
         public FData(FAssetArchive Ar, ref FHeader header)
         {
-            if (header.Flags.HasFlag(EDataFlags.DataFlags_HasTranscodedPosition))
+            if (Ar.Game >= GAME_UE5_4 && header.Flags.HasFlag(EDataFlags.DataFlags_HasTranscodedPosition))
             {
+#if DEBUG
+                Log.Debug("Groom uses transcoded positions, add support please.");
+#endif
                 TranscodedPositions = new FByteBulkData(Ar);
             }
             else
@@ -468,7 +510,7 @@ public class FHairStrandsBulkData : FHairStrandsBulkCommon
                 Positions = new FByteBulkData(Ar);
             }
             CurveAttributes = new FByteBulkData(Ar);
-            if (header.Flags.HasFlag(EDataFlags.DataFlags_HasPointAttribute))
+            if ((Ar.Game >= GAME_UE5_4 && header.Flags.HasFlag(EDataFlags.DataFlags_HasPointAttribute)) || (Ar.Game < GAME_UE5_4 && header.Flags.HasFlag(EDataFlags.DataFlags_UE503HasPointAttribute)))
             {
                 PointAttributes = new FByteBulkData(Ar);
             }
@@ -492,8 +534,6 @@ public class FHairStrandsBulkData : FHairStrandsBulkCommon
 
     public override void SerializeData(FAssetArchive Ar)
     {
-        var CurveCount = Header?.CurveCount ?? 0;
-        var PointCount = CurveCount > 0 ? Header?.CurveToPointCount[CurveCount - 1] : 0;
         if (Header?.Flags.HasFlag(EDataFlags.DataFlags_HasData) == false)
             return;
 

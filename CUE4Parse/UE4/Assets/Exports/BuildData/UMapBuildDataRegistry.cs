@@ -42,7 +42,11 @@ public class UMapBuildDataRegistry : UObject
             if (FReflectionCaptureObjectVersion.Get(Ar) >= FReflectionCaptureObjectVersion.Type.MoveReflectionCaptureDataToMapBuildData)
             {
                 if (Ar.Game is GAME_TheFirstDescendant) return;
-                if (Ar.Game is GAME_SilverPalace) Ar.SkipFixedArray(17);
+                if (Ar.Game is GAME_SilverPalace)
+                {
+                    Ar.SkipFixedArray(17);
+                    Ar.Position += 8;
+                }
                 ReflectionCaptureBuildData = Ar.ReadMap(Ar.Read<FGuid>, () => new FReflectionCaptureMapBuildData(Ar));
             }
 
@@ -59,7 +63,7 @@ public class UMapBuildDataRegistry : UObject
                 SkyAtmosphereBuildData = Ar.ReadMap(Ar.Read<FGuid>, () => new FSkyAtmosphereMapBuildData(Ar));
             }
 
-            if (FFortniteMainBranchObjectVersion.Get(Ar) >= FFortniteMainBranchObjectVersion.Type.VolumetricLightMapGridDescSupport)
+            if (FFortniteMainBranchObjectVersion.Get(Ar) >= FFortniteMainBranchObjectVersion.Type.VolumetricLightMapGridDescSupport || Ar.Game is GAME_SilverPalace)
             {
                 var bHasGrid = Ar.ReadBoolean();
                 if (bHasGrid)
@@ -532,7 +536,7 @@ public class FLightMap2D : FLightMap
         }
         else
         {
-            if (Ar.Game is GAME_ArenaBreakoutMobile or GAME_ValorantSource) Ar.Position += 4;
+            if (Ar.Game is GAME_ArenaBreakoutMobile or GAME_ValorantSource or GAME_TheVanishingofEthanCarter) Ar.Position += 4;
             Textures[0] = new FPackageIndex(Ar);
             Textures[1] = new FPackageIndex(Ar);
 
@@ -592,7 +596,7 @@ public class FLightMap2D : FLightMap
         }
 
         if (Ar.Game is GAME_RacingMaster) Ar.Position += 20;
-        if (Ar.Game is GAME_MetroAwakening) Ar.Position += 4;
+        if (Ar.Game is GAME_MetroAwakening or GAME_TheVanishingofEthanCarter) Ar.Position += 4;
     }
 }
 

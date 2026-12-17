@@ -1,3 +1,4 @@
+using CUE4Parse.GameTypes.DFHO.Mobile.Assets.Exports;
 using CUE4Parse.UE4.Assets.Exports.Texture;
 using CUE4Parse.UE4.Assets.Objects;
 using CUE4Parse.UE4.Assets.Readers;
@@ -29,16 +30,16 @@ public class UMaterialInterface : UUnrealMaterial
     {
         if(Ar.Game == GAME_WorldofJadeDynasty) Ar.Position += 24;
         base.Deserialize(Ar, validPos);
-        bUseMobileSpecular = GetOrDefault<bool>(nameof(bUseMobileSpecular));
-        MobileSpecularPower = GetOrDefault<float>(nameof(MobileSpecularPower));
-        MobileSpecularMask = GetOrDefault<EMobileSpecularMask>(nameof(MobileSpecularMask));
+        bUseMobileSpecular = GetOrDefault(nameof(bUseMobileSpecular), bUseMobileSpecular);
+        MobileSpecularPower = GetOrDefault(nameof(MobileSpecularPower), MobileSpecularPower);
+        MobileSpecularMask = GetOrDefault(nameof(MobileSpecularMask), MobileSpecularMask);
         FlattenedTexture = GetOrDefault<FPackageIndex?>(nameof(FlattenedTexture));
         MobileBaseTexture = GetOrDefault<FPackageIndex?>(nameof(MobileBaseTexture));
         MobileNormalTexture = GetOrDefault<FPackageIndex?>(nameof(MobileNormalTexture));
         MobileMaskTexture = GetOrDefault<FPackageIndex?>(nameof(MobileMaskTexture));
         TextureStreamingData = GetOrDefault(nameof(TextureStreamingData), Array.Empty<FMaterialTextureInfo>());
 
-        var bSavedCachedExpressionData = FUE5ReleaseStreamObjectVersion.Get(Ar) >= FUE5ReleaseStreamObjectVersion.Type.MaterialInterfaceSavedCachedData && Ar.ReadBoolean();
+        var bSavedCachedExpressionData = (Ar.Game is GAME_DeltaForceMobile || FUE5ReleaseStreamObjectVersion.Get(Ar) >= FUE5ReleaseStreamObjectVersion.Type.MaterialInterfaceSavedCachedData) && Ar.ReadBoolean();
         if (bSavedCachedExpressionData)
         {
             CachedExpressionData = new FStructFallback(Ar, "MaterialCachedExpressionData");
@@ -70,7 +71,11 @@ public class UMaterialInterface : UUnrealMaterial
         if (FlattenedTexture != null) parameters.Diffuse = FlattenedTexture;
         if (MobileBaseTexture != null) parameters.Diffuse = MobileBaseTexture;
         if (MobileNormalTexture != null) parameters.Normal = MobileNormalTexture;
-        if (MobileMaskTexture != null) parameters.Opacity = MobileMaskTexture;
+        if (MobileMaskTexture != null)
+        {
+            parameters.Opacity = MobileMaskTexture;
+            parameters.OpacityFromAlpha = false;
+        }
         parameters.UseMobileSpecular = bUseMobileSpecular;
         parameters.MobileSpecularPower = MobileSpecularPower;
         parameters.MobileSpecularMask = MobileSpecularMask;
@@ -165,11 +170,17 @@ public class UMaterialInterface : UUnrealMaterial
         }
     }
 
-    protected void DeserializeInlineShaderMaps(FAssetArchive Ar)
+    protected void DeserializeInlineShaderMaps(FAssetArchive Ar, long validPos)
     {
         var numLoadedResources = Ar.Read<int>();
         if (numLoadedResources > 0)
         {
+            if (Ar.Game is GAME_DeltaForceMobile)
+            {
+                LoadedMaterialResources = new FDeltaForceMobileMaterialResources(Ar, validPos, numLoadedResources).Resources;
+                return;
+            }
+
             FMaterialResourceProxyReader resourceAr;
             if (Ar.Game is GAME_Stalker2)
             {
