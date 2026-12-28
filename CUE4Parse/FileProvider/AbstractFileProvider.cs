@@ -143,11 +143,11 @@ namespace CUE4Parse.FileProvider
             {
                 if (string.IsNullOrEmpty(field))
                 {
-                    if (Files.Keys.FirstOrDefault(it => it.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase)) is not { } t)
+                    if (Files.Values.FirstOrDefault(it => it.Name.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))?.Path is not { } t)
                     {
-                        t = Files.Keys.FirstOrDefault(
-                            it => !it.StartsWith('/') && it.Contains('/') &&
-                                  !it.SubstringBefore('/').EndsWith("Engine", StringComparison.OrdinalIgnoreCase)) ?? string.Empty;
+                        t = Files.Values.FirstOrDefault(
+                            it => it.Folder is { Length: > 0 } folder && folder[0] != '/' &&
+                                  !folder.SubstringBefore('/').EndsWith("Engine", StringComparison.OrdinalIgnoreCase))?.Folder ?? string.Empty;
                     }
 
                     field = t.SubstringBefore('/');
@@ -369,28 +369,30 @@ namespace CUE4Parse.FileProvider
             };
         }
 
-        private static readonly string[] pluginExtensions = [".uplugin", ".upluginmanifest", "Assetregisty.bin"];
-        public int LoadVirtualPaths() { return LoadVirtualPaths(Versions.Ver); }
+        private static readonly string[] _pluginExtensions = [".uplugin", ".upluginmanifest", "AssetRegistry.bin"];
+
+        public int LoadVirtualPaths() => LoadVirtualPaths(Versions.Ver);
         public virtual int LoadVirtualPaths(FPackageFileVersion version, CancellationToken cancellationToken = default)
         {
-            var regex = new Regex($"^{Regex.Escape(ProjectName)}/Plugins/.+.upluginmanifest$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-            var arregex = new Regex($"^{Regex.Escape(ProjectName)}/Plugins/.*AssetRegistry.bin$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            var pluginsRoot = $"{ProjectName}/Plugins/";
+            var regex = new Regex($"^{Regex.Escape(pluginsRoot)}.+.upluginmanifest$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
             VirtualPaths.Clear();
-            ConcurrentBag<KeyValuePair<string, GameFile>> matchingPlugins = [];
-            Parallel.ForEach(Files, new ParallelOptions { CancellationToken = cancellationToken }, (kvp) =>
+            cancellationToken.ThrowIfCancellationRequested();
+            var matchingPlugins = new Stack<GameFile>();
+            foreach (var file in Files.Values)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                foreach (var suffix in pluginExtensions)
+                foreach (var suffix in _pluginExtensions)
                 {
-                    if (kvp.Key.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                    if (file.Name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
                     {
-                        matchingPlugins.Add(kvp);
+                        matchingPlugins.Push(file);
                         break;
                     }
                 }
-            });
+            }
 
-            foreach ((string filePath, GameFile gameFile) in matchingPlugins)
+            foreach (var gameFile in matchingPlugins)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -398,7 +400,7 @@ namespace CUE4Parse.FileProvider
                 {
                     case "upluginmanifest":
                     {
-                        if (!regex.IsMatch(filePath) || !TryCreateReader(gameFile.Path, out var stream))
+                        if (!regex.IsMatch(gameFile.Path) || gameFile.SafeCreateReader() is not { } stream)
                             continue;
                         using var reader = new StreamReader(stream);
                         var manifest = JsonConvert.DeserializeObject<UPluginManifest>(reader.ReadToEnd());
@@ -418,7 +420,7 @@ namespace CUE4Parse.FileProvider
                     }
                     case "uplugin":
                     {
-                        if (VirtualPaths.ContainsKey(gameFile.NameWithoutExtension) || !TryCreateReader(gameFile.Path, out var stream))
+                        if (VirtualPaths.ContainsKey(gameFile.NameWithoutExtension) || gameFile.SafeCreateReader() is not { } stream)
                             continue;
                         using var reader = new StreamReader(stream);
                         var pluginFile = JsonConvert.DeserializeObject<UPluginDescriptor>(reader.ReadToEnd());
@@ -429,9 +431,11 @@ namespace CUE4Parse.FileProvider
                         break;
                     }
                     default:
-                        VirtualPaths[gameFile.Directory.SubstringAfterLast('/')] = gameFile.Directory;
+                        if (gameFile.Directory.StartsWith(pluginsRoot, StringComparison.OrdinalIgnoreCase))
+                        {
+                            VirtualPaths.TryAdd(gameFile.Directory.SubstringAfterLast('/'), gameFile.Directory);
+                        }
                         break;
-
                 }
             }
 
@@ -495,29 +499,31 @@ namespace CUE4Parse.FileProvider
             path = path.Replace('\\', '/');
             if (path[0] == '/') path = path[1..]; // remove leading slash
 
-            var lastPart = path.SubstringAfterLast('/');
+            var lastPart = path.AsSpan().SubstringAfterLast('/');
+            var dotIndex = lastPart.IndexOf('.');
             // This part is only for FSoftObjectPaths and not really needed anymore internally, but it's still in here for user input
-            if (lastPart.Contains('.') && lastPart.SubstringBefore('.') == lastPart.SubstringAfter('.'))
+            if (dotIndex >= 0 && lastPart[..dotIndex].SequenceEqual(lastPart[(dotIndex + 1)..]))
             {
-                lastPart = lastPart.SubstringBefore('.');
-                path = string.Concat(path.SubstringBeforeWithLast('/'), lastPart);
+                path = string.Concat(path.SubstringBeforeWithLast('/'), lastPart[..dotIndex]);
+                dotIndex = -1;
             }
 
-            if (path[^1] != '/' && !lastPart.Contains('.') && Versions.Game >= GAME_UE4_0)
+            if (path[^1] != '/' && dotIndex < 0 && Versions.Game >= GAME_UE4_0)
                 path += "." + GameFile.UePackageExtensions[0]; // uasset
 
             var ret = path;
-            var root = path.SubstringBefore('/');
-            var tree = path.SubstringAfter('/');
+            var slashIndex = path.IndexOf('/');
+            var root = slashIndex < 0 ? path : path[..slashIndex];
+            var tree = path.AsSpan(slashIndex + 1);
             if (PathComparer.Equals(root, "Game") || PathComparer.Equals(root, "Engine"))
             {
                 var projectName = PathComparer.Equals(root, "Engine") ? "Engine" : ProjectName;
-                var root2 = tree.SubstringBefore('/');
+                var root2 = tree.SubstringBefore('/').ToString();
                 if (PathComparer.Equals(root2, "Config") ||
                     PathComparer.Equals(root2, "Content") ||
                     PathComparer.Equals(root2, "Plugins"))
                 {
-                    ret = string.Concat(projectName, '/', tree);
+                    ret = string.Concat(projectName, "/", tree);
                 }
                 else
                 {
