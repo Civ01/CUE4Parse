@@ -69,7 +69,6 @@ namespace CUE4Parse.UE4.Objects.Engine.Curves
             var duration = maxTime - minTime;
             if (duration <= 0f) return;
 
-            // UE uses FMath::FloorToInt here. Truncating toward zero breaks the first cycle on either side of the key range.
             if (inTime > maxTime)
             {
                 cycleCount = (int) Math.Floor((maxTime - inTime) / duration);

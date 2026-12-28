@@ -289,8 +289,7 @@ public class FRichCurve : FRealCurve
         {
             //
         }
-        // Boundaries match UE 5.x FRichCurve::Eval: strictly before the first key is pre-infinity, the last key itself is inside.
-        else if (numKeys < 2 || inTime < Keys[0].Time)
+        else if (numKeys < 2 || inTime <= Keys[0].Time)
         {
             if (PreInfinityExtrap == ERichCurveExtrapolation.RCCE_Linear && numKeys > 1)
             {
@@ -314,7 +313,7 @@ public class FRichCurve : FRealCurve
                 interpVal = Keys[0].Value;
             }
         }
-        else if (inTime <= Keys[numKeys - 1].Time)
+        else if (inTime < Keys[numKeys - 1].Time)
         {
             // perform a lower bound to get the second of the interpolation nodes
             var first = 1;
@@ -394,10 +393,6 @@ public class FRichCurve : FRealCurve
             // it's weighted
             return WeightedEvalForTwoKeys(key1, key2, inTime);
         }
-
-        // Constant keys hold their value until the next key's time (UE::Curves::EvalForTwoKeys).
-        if (diff > 0f)
-            return inTime < key2.Time ? key1.Value : key2.Value;
 
         return key1.Value;
     }
