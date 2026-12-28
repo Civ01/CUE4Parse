@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using CUE4Parse.FileProvider.Objects;
 using CUE4Parse.UE4.IO;
 using CUE4Parse.UE4.IO.Objects;
@@ -20,14 +21,16 @@ public sealed class PackageRefIndex
     private readonly Dictionary<FPackageId, FPackageId[]> _dependencies;
     private readonly Dictionary<FPackageId, List<FPackageId>> _referencers;
     private readonly IReadOnlyDictionary<FPackageId, GameFile> _files;
+    private readonly Dictionary<FPackageId, GameFile[]> _copies;
 
     /// <summary>Number of packages that have a store entry.</summary>
     public int PackageCount => _dependencies.Count;
 
-    private PackageRefIndex(Dictionary<FPackageId, FPackageId[]> dependencies, IReadOnlyDictionary<FPackageId, GameFile> files)
+    private PackageRefIndex(Dictionary<FPackageId, FPackageId[]> dependencies, IReadOnlyDictionary<FPackageId, GameFile> files, Dictionary<FPackageId, GameFile[]> copies)
     {
         _dependencies = dependencies;
         _files = files;
+        _copies = copies;
         _referencers = new Dictionary<FPackageId, List<FPackageId>>(dependencies.Count);
 
         foreach (var (package, imports) in dependencies)
@@ -42,39 +45,28 @@ public sealed class PackageRefIndex
     }
 
     /// <summary>
-    /// Builds the index from the mounted readers. <paramref name="activeFiles"/> is the provider's
-    /// package-id → file map; when a package exists in several containers (patches), the store
-    /// entry of the container that provides the active file wins.
+    /// Builds the index from the mounted readers. <paramref name="activeFiles"/> is the provider's package-id → file map.
+    /// When a package is stored in several containers, the entry of the one Unreal reads wins: the highest order, and for
+    /// the same order the container mounted last. It mounts them by name from Z to A, so that's the first name
+    /// (<c>FPakPlatformFile::MountAllPakFiles</c>, <c>FFileIoStore::Mount</c>; the same in 4.27 and 5.6).
     /// </summary>
     public static PackageRefIndex Build(IEnumerable<IAesVfsReader> readers, IReadOnlyDictionary<FPackageId, GameFile> activeFiles)
     {
         var dependencies = new Dictionary<FPackageId, FPackageId[]>();
-        var fromActiveFile = new HashSet<FPackageId>();
         var optional = new Dictionary<FPackageId, FPackageId[]>();
+        var several = new HashSet<FPackageId>();
 
-        foreach (var reader in readers)
+        var ordered = readers.OfType<IoStoreReader>().Where(r => r.ContainerHeader != null)
+            .OrderByDescending(r => r.ReadOrder).ThenBy(r => r.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var reader in ordered)
         {
-            if (reader is not IoStoreReader { ContainerHeader: { } header } ioReader)
-                continue;
-
+            var header = reader.ContainerHeader!;
             var count = Math.Min(header.PackageIds?.Length ?? 0, header.StoreEntries?.Length ?? 0);
             for (var i = 0; i < count; i++)
             {
                 var id = header.PackageIds![i];
-                var imports = header.StoreEntries![i].ImportedPackages ?? Empty;
-
-                var isActive = ioReader.PackageIdIndex.TryGetValue(id, out var file) &&
-                               activeFiles.TryGetValue(id, out var active) && ReferenceEquals(file, active);
-
-                if (isActive)
-                {
-                    dependencies[id] = imports;
-                    fromActiveFile.Add(id);
-                }
-                else if (!fromActiveFile.Contains(id))
-                {
-                    dependencies.TryAdd(id, imports);
-                }
+                if (!dependencies.TryAdd(id, header.StoreEntries![i].ImportedPackages ?? Empty))
+                    several.Add(id);
             }
 
             // Optional segments (editor-only data split from the package) import on behalf of the same package.
@@ -83,7 +75,7 @@ public sealed class PackageRefIndex
             {
                 var imports = header.OptionalSegmentStoreEntries![i].ImportedPackages;
                 if (imports is { Length: > 0 })
-                    optional[header.OptionalSegmentPackageIds![i]] = imports;
+                    optional.TryAdd(header.OptionalSegmentPackageIds![i], imports);
             }
         }
 
@@ -100,7 +92,14 @@ public sealed class PackageRefIndex
             dependencies[id] = [.. merged];
         }
 
-        return new PackageRefIndex(dependencies, activeFiles);
+        var copies = new Dictionary<FPackageId, GameFile[]>(several.Count);
+        foreach (var id in several)
+        {
+            var files = ordered.Select(r => r.PackageIdIndex.GetValueOrDefault(id)).OfType<GameFile>().ToArray();
+            if (files.Length > 1) copies[id] = files;
+        }
+
+        return new PackageRefIndex(dependencies, activeFiles, copies);
     }
 
     /// <summary>Package id of an IoStore package file, without loading it.</summary>
@@ -127,6 +126,16 @@ public sealed class PackageRefIndex
     public IReadOnlyList<FPackageId> GetReferencers(FPackageId id) =>
         _referencers.TryGetValue(id, out var refs) ? refs : Empty;
 
-    /// <summary>The active (highest priority) file for a package id.</summary>
-    public bool TryGetFile(FPackageId id, [MaybeNullWhen(false)] out GameFile file) => _files.TryGetValue(id, out file);
+    /// <summary>
+    /// All files of a package that's stored in several containers, the one Unreal reads first. Empty if there's only one.
+    /// </summary>
+    public IReadOnlyList<GameFile> GetCopies(FPackageId id) => _copies.TryGetValue(id, out var copies) ? copies : [];
+
+    /// <summary>The file of a package, of several copies the one Unreal reads.</summary>
+    public bool TryGetFile(FPackageId id, [MaybeNullWhen(false)] out GameFile file)
+    {
+        if (!_copies.TryGetValue(id, out var copies)) return _files.TryGetValue(id, out file);
+        file = copies[0];
+        return true;
+    }
 }

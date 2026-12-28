@@ -581,18 +581,24 @@ namespace CUE4Parse.FileProvider.Vfs
         /// <summary>Drops the cached <see cref="PackageRefIndex"/>; the next call rebuilds it.</summary>
         public void InvalidatePackageRefIndex() => Volatile.Write(ref _packageRefIndex, null);
 
-        /// <summary>Packages that hard-import <paramref name="asset"/> (IoStore packages only).</summary>
         public List<GameFile> ScanForPackageRefs(GameFile asset)
         {
+            // The id is in the entry: no need to load the package, which fails without mappings.
             if (asset is not FIoStoreEntry { IsUePackage: true } || !PackageRefIndex.TryGetPackageId(asset, out var id))
                 return [];
 
-            var index = GetPackageRefIndex();
             var refList = new List<GameFile>();
-            foreach (var referencer in index.GetReferencers(id))
+            foreach (var reader in MountedVfs)
             {
-                if (index.TryGetFile(referencer, out var file))
-                    refList.Add(file);
+                if (reader is not IoStoreReader { ContainerHeader: { StoreEntries.Length: > 0 } header } ioReader)
+                    continue;
+                for (var i = 0; i < header.StoreEntries.Length; i++)
+                {
+                    if (header.StoreEntries[i].ImportedPackages.Contains(id) && ioReader.PackageIdIndex.TryGetValue(header.PackageIds[i], out var file))
+                    {
+                        refList.Add(file);
+                    }
+                }
             }
             return refList;
         }
