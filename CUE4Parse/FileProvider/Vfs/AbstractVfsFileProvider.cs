@@ -250,14 +250,9 @@ namespace CUE4Parse.FileProvider.Vfs
             if (OnDemandOptions is null)
                 return;
 
-            var vfs = _unloadedVfs.Keys.Concat(_mountedVfs.Keys).OfType<IoStoreReader>();
             var downloader = new IoStoreOnDemandDownloader(OnDemandOptions);
-
             foreach (var container in chunkToc.OnDemandToc.Containers)
             {
-                if (IsRegistered(container.ContainerId))
-                    continue;
-
                 try
                 {
                     var url = $"{chunkToc.OnDemandToc.ChunksDirectory}/{container.UTocHash.ToString().ToLower()}.utoc";
@@ -269,12 +264,6 @@ namespace CUE4Parse.FileProvider.Vfs
                 {
                     Log.Error(e, "Failed to load on-demand UTOC for container {ContainerContainerName}", container.ContainerName);
                 }
-            }
-
-            bool IsRegistered(FIoContainerId containerId)
-            {
-                if (containerId.Id == 0) return false;
-                return vfs.Any(vfs => vfs.TocResource.Header.ContainerId.Id == containerId.Id);
             }
         }
 
@@ -564,10 +553,10 @@ namespace CUE4Parse.FileProvider.Vfs
         }
         public void UnloadNonStreamedVfs()
         {
-            var onDemandFiles = new GameFileSet(PathComparer);
-            foreach (var file in Files.Values)
-                if (file is StreamedGameFile or OsGameFile)
-                    onDemandFiles.Set(file);
+            var onDemandFiles = new Dictionary<string, GameFile>(PathComparer);
+            foreach (var (path, vfs) in Files)
+                if (vfs is StreamedGameFile or OsGameFile)
+                    onDemandFiles[path] = vfs;
 
             UnloadAllVfs();
             Files.AddFiles(onDemandFiles);
@@ -605,7 +594,6 @@ namespace CUE4Parse.FileProvider.Vfs
                 if (index.TryGetFile(referencer, out var file))
                     refList.Add(file);
             }
-
             return refList;
         }
 
@@ -617,7 +605,7 @@ namespace CUE4Parse.FileProvider.Vfs
                 if (reader is not IoStoreReader { ContainerHeader: { StoreEntries.Length: > 0 } header })
                     continue;
 
-                var idx = FPackageId.IndexOf(header.PackageIds, packageId);
+                var idx = Array.IndexOf(header.PackageIds, packageId);
                 if (idx != -1)
                 {
                     storeEntry = header.StoreEntries[idx];
@@ -639,7 +627,7 @@ namespace CUE4Parse.FileProvider.Vfs
                 if (reader is not IoStoreReader { ContainerHeader: { OptionalSegmentStoreEntries.Length: > 0 } header })
                     continue;
 
-                var idx = FPackageId.IndexOf(header.OptionalSegmentPackageIds, packageId);
+                var idx = Array.IndexOf(header.OptionalSegmentPackageIds, packageId);
                 if (idx != -1)
                 {
                     storeEntry = header.OptionalSegmentStoreEntries[idx];

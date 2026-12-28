@@ -30,7 +30,7 @@ public class AEDefaultFileProvider : DefaultFileProvider
         if (!_workingDirectory.Exists)
             throw new DirectoryNotFoundException("The game directory could not be found.");
 
-        var availableFiles = new List<GameFileSet> {IterateFiles(_workingDirectory, _searchOption)};
+        var availableFiles = new List<Dictionary<string, GameFile>> {IterateFiles(_workingDirectory, _searchOption)};
 
         foreach (var osFiles in availableFiles)
         {
@@ -48,9 +48,9 @@ public class AEDefaultFileProvider : DefaultFileProvider
         return VirtualPaths.Count;
     }
 
-    protected GameFileSet IterateFiles(DirectoryInfo directory, SearchOption option)
+    protected Dictionary<string, GameFile> IterateFiles(DirectoryInfo directory, SearchOption option)
     {
-        var osFiles = new GameFileSet(PathComparer);
+        var osFiles = new Dictionary<string, GameFile>(PathComparer);
         if (!directory.Exists) return osFiles;
 
         var mountPoint = directory.Name + '/';
@@ -77,11 +77,11 @@ public class AEDefaultFileProvider : DefaultFileProvider
             }
 
             // Register local file only if it has a known extension, we don't need every file
-            if (!GameFile.UeKnownExtensionsSet.Contains(upperExt))
+            if (!GameFile.UeKnownExtensions.Contains(upperExt, StringComparer.OrdinalIgnoreCase))
                 continue;
 
             var osFile = new OsGameFile(_workingDirectory, file, mountPoint, Versions);
-            osFiles.Set(osFile);
+            osFiles[osFile.Path] = osFile;
         }
 
         if (string.IsNullOrEmpty(indexPath))
@@ -233,8 +233,7 @@ public class AEPakFileReader : AbstractAesVfsReader
         {
             var name = FixFilePath(_indexName);
             var entry = new FAEPakEntry(this, name);
-            Files = new GameFileSet(1, pathComparer);
-            Files.Set(entry);
+            Files = new Dictionary<string, GameFile>(1, pathComparer) { [name] = entry };
         }
         else
         {
@@ -253,12 +252,13 @@ public class AEPakFileReader : AbstractAesVfsReader
                 entries.Add(entry);
             }
 
-            var files = new GameFileSet(entries.Count, pathComparer);
+            var files = new Dictionary<string, GameFile>(entries.Count, pathComparer);
             foreach (var entry in entries)
             {
                 var name = FixFilePath(entry.Name);
                 Ar.Position = indexOffset - entry.Offset;
-                files.Set(new FAEPakEntry(this, name));
+                var file = new FAEPakEntry(this, name);
+                files[name] = file;
             }
 
             Files = files;

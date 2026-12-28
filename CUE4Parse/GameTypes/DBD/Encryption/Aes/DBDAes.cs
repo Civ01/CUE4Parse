@@ -31,8 +31,7 @@ public static class DBDAes
         Buffer.BlockCopy(bytes, beginOffset, decrypted2, 0, count);
         TensorUtils.Xor(decrypted2, key);
 
-        decrypted2.DecryptInPlace(aesKey);
-        return decrypted2;
+        return decrypted2.Decrypt(aesKey);
     }
 
     private static byte[] GetDbDEncryptionKey(IAesVfsReader reader)

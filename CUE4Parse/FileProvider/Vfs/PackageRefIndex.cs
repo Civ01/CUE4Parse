@@ -63,7 +63,8 @@ public sealed class PackageRefIndex
                 var id = header.PackageIds![i];
                 var imports = header.StoreEntries![i].ImportedPackages ?? Empty;
 
-                var isActive = activeFiles.TryGetValue(id, out var active) && active is FIoStoreEntry { IoStoreReader: var provider } && provider == ioReader;
+                var isActive = ioReader.PackageIdIndex.TryGetValue(id, out var file) &&
+                               activeFiles.TryGetValue(id, out var active) && ReferenceEquals(file, active);
 
                 if (isActive)
                 {

@@ -38,11 +38,7 @@ public interface IExportSession
     PbrMaterialDto ResolveMaterial(UMaterialInterface material, EMaterialDepth? depth = null);
     IExportSession Add(UObject export);
     IExportSession Add(ExporterBase exporter);
-    [Obsolete("Use ResolveOutputPath(exporter, savePath, ext, nameSuffix) instead. This will be removed in the future.")]
     string ResolveOutputPath(string savePath, string ext, string? nameSuffix = null);
-#pragma warning disable CS0618 // Fall back to the original overload for existing IExportSession implementations
-    string ResolveOutputPath(IExporter exporter, string savePath, string ext, string? nameSuffix = null) => ResolveOutputPath(savePath, ext, nameSuffix);
-#pragma warning restore CS0618
 }
 
 public sealed class ExportSession(Action<StreamingLevelFilterArgs, CancellationToken>? streamingLevelFilter = null) : IExportSession, INotifyPropertyChanged
@@ -68,19 +64,6 @@ public sealed class ExportSession(Action<StreamingLevelFilterArgs, CancellationT
     public ExportOptions Options => _options ?? throw new InvalidOperationException("Session is not currently running.");
 
     string IExportSession.ResolveOutputPath(string savePath, string ext, string? nameSuffix) => ResolveOutputPath(savePath, ext, nameSuffix);
-
-    string IExportSession.ResolveOutputPath(IExporter exporter, string savePath, string ext, string? nameSuffix)
-    {
-        var directory = exporter switch
-        {
-            RawDataExporter or EmbeddedFilesExporter => Options.Directories.RawDataDirectory,
-            JsonPropertiesExporter => Options.Directories.PropertiesDirectory,
-            TextureExporter or SpriteExporter or FlipbookExporter => Options.Directories.TextureDirectory,
-            _ => Options.Directories.ModelDirectory
-        };
-
-        return ResolveOutputPath(savePath, ext, nameSuffix, directory);
-    }
 
     public bool AttachMaterials { get; private set; }
 
@@ -274,9 +257,9 @@ public sealed class ExportSession(Action<StreamingLevelFilterArgs, CancellationT
         }
     }
 
-    internal string ResolveOutputPath(string savePath, string ext, string? nameSuffix = null, string? directory = null)
+    internal string ResolveOutputPath(string savePath, string ext, string? nameSuffix = null)
     {
-        var root = directory == null ? BaseDirectory.FullName : Path.GetFullPath(directory);
+        var root = BaseDirectory.FullName;
         var fullPath = Path.GetFullPath(Path.Combine(root, savePath) + nameSuffix + (string.IsNullOrEmpty(ext) ? "" : "." + ext.ToLowerInvariant()));
         var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
         if (!fullPath.StartsWith(prefix, StringComparison.Ordinal))

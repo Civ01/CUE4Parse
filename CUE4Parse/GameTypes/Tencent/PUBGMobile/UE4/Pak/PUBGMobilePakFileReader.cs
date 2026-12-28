@@ -9,6 +9,7 @@ using CUE4Parse.UE4.Pak.Objects;
 using CUE4Parse.UE4.Readers;
 using CUE4Parse.Utils;
 using ZstdSharp;
+using UECompression = CUE4Parse.Compression.Compression;
 
 namespace CUE4Parse.UE4.Pak;
 
@@ -34,7 +35,7 @@ public partial class PakFileReader
         if (directoryCount64 is < 0 or > int.MaxValue)
             throw new ParserException(index, "Invalid PUBG Mobile directory count");
 
-        var files = new GameFileSet(entryCount, pathComparer);
+        var files = new Dictionary<string, GameFile>(entryCount, pathComparer);
         for (var directoryIndex = 0; directoryIndex < (int) directoryCount64; directoryIndex++)
         {
             var directory = index.ReadFString();
@@ -60,7 +61,7 @@ public partial class PakFileReader
                 entry.Path = path;
                 if (entry.IsEncrypted)
                     EncryptedFileCount++;
-                files.Set(entry);
+                files[path] = entry;
             }
         }
 

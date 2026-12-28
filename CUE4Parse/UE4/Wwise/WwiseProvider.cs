@@ -290,30 +290,30 @@ public partial class WwiseProvider
             return null;
 
         var validExtensions = _validWwiseExtensions.Except(["wem"], StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var baseWwiseAudioPath = _baseWwiseAudioPath.Replace('\\', '/');
-        foreach (var file in _provider.Files.Values)
+        foreach (var file in _provider.Files)
         {
-            if (!validExtensions.Contains(file.Extension) ||
-                !file.Path.Contains(baseWwiseAudioPath, StringComparison.OrdinalIgnoreCase))
+            if (!file.Key.Contains(_baseWwiseAudioPath.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!validExtensions.Contains(Path.GetExtension(file.Key).TrimStart('.')))
                 continue;
 
             try
             {
-                using var reader = file.CreateReader();
+                using var reader = file.Value.CreateReader();
                 var id = WwiseReader.TryReadSoundBankId(reader);
                 if (id != soundBankId)
                     continue;
 
                 reader.Position = 0;
                 var wwiseAr = new FWwiseArchive(reader);
-                var soundBank = new WwiseReader(wwiseAr, new WwiseGameFileSource(file));
+                var soundBank = new WwiseReader(wwiseAr, new WwiseGameFileSource(file.Value));
                 CacheWwiseFile(soundBank);
                 _wwiseLoadedSoundBanks.Add(soundBankId);
                 return soundBank;
             }
             catch (Exception e)
             {
-                Log.Warning(e, "Failed to read soundbank file '{FileName}'", file.Path);
+                Log.Warning(e, "Failed to read soundbank file '{FileName}'", file.Key);
             }
         }
 
@@ -530,10 +530,10 @@ public partial class WwiseProvider
         _loadedMultiRefLibrary = true;
 
         var configFiles = LoadWwisePackagingSettings(); // FSoftObjectPath
-        var libraryFiles = configFiles.Select(x => _provider.Files.TryGetValue(_provider.FixPath(x.TrimStart('/').SubstringBeforeLast('.') + ".uasset"), out var file) ? file : null).OfType<GameFile>().ToHashSet();
+        var libraryFiles = configFiles.Select(x => _provider.FixPath(x.TrimStart('/').SubstringBeforeLast('.') + ".uasset")).ToArray();
 
         var assetFiles = _provider.Files.Values.Where(f =>
-            f.Name.EndsWith("ReferenceAssetLibrary.uasset", StringComparison.OrdinalIgnoreCase) || libraryFiles.Contains(f));
+            f.Path.EndsWith("ReferenceAssetLibrary.uasset", StringComparison.OrdinalIgnoreCase) || libraryFiles.Contains(f.Path, _provider.PathComparer));
 
         foreach (var assetFile in assetFiles)
         {
@@ -585,7 +585,7 @@ public partial class WwiseProvider
 
         try
         {
-            var package = _provider.LoadPackage(assetFile);
+            var package = _provider.LoadPackage(assetFile.Path);
 
             var wwiseAssetLib = package.GetExports()
                 .OfType<UWwiseAssetLibrary>()

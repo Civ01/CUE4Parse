@@ -61,19 +61,19 @@ public partial class PakFileReader
         if (!oldVersion)
         {
             var newentries = index.ReadMap(index.ReadFString, () => new FPakEntry(this, "", index, Game));
-            var newfiles = new GameFileSet(newentries.Count, pathComparer);
+            var newfiles = new Dictionary<string, GameFile>(newentries.Count, pathComparer);
             foreach (var (key, value) in newentries)
             {
                 var path = string.Concat(MountPoint, key);
                 value.Path = path;
-                newfiles.Set(value);
+                newfiles[path] = value;
             }
             Files = newfiles;
             return;
         }
 
         var entries = index.ReadArray(() => new FPakEntry(this, "", index, Game));
-        var files = new GameFileSet(entries.Length, pathComparer);
+        var files = new Dictionary<string, GameFile>(entries.Length, pathComparer);
 
         using var directoryIndex = new FByteArchive($"{Name} - Directory Index", ReadAndDecrypt((int) Ar.Read<long>()));
 
@@ -95,7 +95,7 @@ public partial class PakFileReader
                 var indexf = directoryIndex.Read<int>();
 
                 entries[indexf].Path = path;
-                files.Set(entries[indexf]);
+                files[path] = entries[indexf];
             }
         }
 

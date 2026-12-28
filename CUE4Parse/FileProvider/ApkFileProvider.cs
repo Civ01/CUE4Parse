@@ -34,12 +34,12 @@ public class ApkFileProvider : DefaultFileProvider
 
     public override void Initialize()
     {
-        var osFiles = new GameFileSet(PathComparer);
+        var osFiles = new Dictionary<string, GameFile>(PathComparer);
         LooseFileCount += LoadInto(_apkFile, this, osFiles);
         Files.AddFiles(osFiles);
     }
 
-    internal static int LoadInto(FileInfo apkFile, DefaultFileProvider provider, GameFileSet osFiles)
+    internal static int LoadInto(FileInfo apkFile, DefaultFileProvider provider, Dictionary<string, GameFile> osFiles)
     {
         if (!apkFile.Exists)
             throw new FileNotFoundException("Given APK file must exist", apkFile.FullName);
@@ -52,7 +52,7 @@ public class ApkFileProvider : DefaultFileProvider
         return LoadArchive(apk, provider, osFiles);
     }
 
-    private static int LoadArchive(ZipArchive apk, DefaultFileProvider provider, GameFileSet osFiles)
+    private static int LoadArchive(ZipArchive apk, DefaultFileProvider provider, Dictionary<string, GameFile> osFiles)
     {
         var packageCount = 0;
         foreach (var nestedApkEntry in apk.Entries.Where(x => x.FullName.EndsWith(".apk", StringComparison.OrdinalIgnoreCase)))
@@ -73,7 +73,7 @@ public class ApkFileProvider : DefaultFileProvider
         return packageCount;
     }
 
-    private static int LoadEntries(ZipArchive archive, DefaultFileProvider provider, GameFileSet osFiles)
+    private static int LoadEntries(ZipArchive archive, DefaultFileProvider provider, Dictionary<string, GameFile> osFiles)
     {
         var packageCount = 0;
 
@@ -107,7 +107,7 @@ public class ApkFileProvider : DefaultFileProvider
                 packageCount++;
 
             var osFile = new StreamedGameFile(filePath, CopyEntry(fileEntry), provider.Versions);
-            osFiles.Set(osFile);
+            osFiles[osFile.Path] = osFile;
         }
 
         return packageCount;

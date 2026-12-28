@@ -1,5 +1,6 @@
 ﻿using CUE4Parse.Encryption.Aes;
 using CUE4Parse.FileProvider.Vfs;
+using CUE4Parse.UE4.IO;
 
 namespace CUE4Parse.UE4.VirtualFileSystem;
 
@@ -9,7 +10,8 @@ public abstract partial class AbstractVfsReader
     {
         Mount(pathComparer);
 
-        files.AddFiles(Files, ReadOrder);
+        var ioStoreReader = this as IoStoreReader;
+        files.AddFiles(Files, ReadOrder, ioStoreReader?.PackageIdIndex, ioStoreReader?.OptionalSegmentPackageIdIndex);
         vfsMounted?.Invoke(this, files.Count);
     }
 }

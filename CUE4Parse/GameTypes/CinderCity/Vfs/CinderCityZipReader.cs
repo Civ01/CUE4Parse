@@ -41,8 +41,7 @@ public sealed class CinderCityZipReader : AbstractAesVfsReader
         if (_mountedComparer == pathComparer)
             return;
 
-        // VFS aliases start with '/' while FModel uses relative paths: the set ignores a leading '/' in lookups
-        var files = new GameFileSet(_archive.Entries.Count, pathComparer);
+        var files = new Dictionary<string, GameFile>(_archive.Entries.Count, AliasComparer(pathComparer.ToComparison()));
         foreach (var entry in _archive.Entries)
         {
             var path = entry.FullName.Replace('\\', '/');
@@ -51,7 +50,8 @@ public sealed class CinderCityZipReader : AbstractAesVfsReader
             if (path.Contains("..") && path.Split('/').Contains(".."))
                 continue;
 
-            files.Set(new FCinderCityZipEntry(this, MountPoint + path, entry));
+            var alias = MountPoint + path;
+            files[alias] = new FCinderCityZipEntry(this, alias, entry);
         }
 
         Files = files;
@@ -59,6 +59,12 @@ public sealed class CinderCityZipReader : AbstractAesVfsReader
         bDecrypted = true;
         _mountedComparer = pathComparer;
     }
+
+    // VFS aliases start with '/', while FModel uses relative paths.
+    private static EqualityComparer<string> AliasComparer(StringComparison comparison) =>
+        EqualityComparer<string>.Create(
+            (x, y) => x.AsSpan().TrimStart('/').Equals(y.AsSpan().TrimStart('/'), comparison),
+            path => string.GetHashCode(path.AsSpan().TrimStart('/'), comparison));
 
     public override byte[] Extract(VfsEntry entry, FByteBulkDataHeader? header = null)
     {

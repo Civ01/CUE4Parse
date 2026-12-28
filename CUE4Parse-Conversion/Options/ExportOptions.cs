@@ -23,8 +23,6 @@ public class ExportOptions(
     bool includeDisabledMeshSections = false,
     EAnimatedTextureFormat animatedTextureFormat = EAnimatedTextureFormat.Auto)
 {
-    public ExportDirectories Directories { get; init; }
-
     public readonly EMeshFormat MeshFormat = meshFormat;
     public readonly ENaniteMeshFormat NaniteMeshFormat = naniteMeshFormat;
     public readonly EMeshQuality MeshQuality = meshQuality;

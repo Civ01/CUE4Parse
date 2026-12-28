@@ -6,7 +6,7 @@ using CUE4Parse.UE4.Readers;
 
 namespace CUE4Parse.Tests;
 
-public class DummyGameFile(string path) : GameFile(path, 0)
+public class DummyGameFile : GameFile
 {
     public override bool IsEncrypted => false;
     public override CompressionMethod CompressionMethod => CompressionMethod.None;
@@ -19,8 +19,9 @@ public class DummyFileProvider : AbstractFileProvider
 {
     public DummyFileProvider()
     {
-        var files = new GameFileSet(PathComparer);
-        files.Set(new DummyGameFile("ProjectName/ProjectName.uproject"));
-        Files.AddFiles(files);
+        Files.AddFiles(new Dictionary<string, GameFile>
+        {
+            { "ProjectName/ProjectName.uproject", new DummyGameFile() }
+        });
     }
 }

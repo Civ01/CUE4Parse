@@ -1,7 +1,6 @@
 using CUE4Parse.FileProvider.Objects;
 using CUE4Parse.FileProvider.Vfs;
 using CUE4Parse.UE4.IO;
-using CUE4Parse.UE4.Readers;
 using CUE4Parse.UE4.Versions;
 using CUE4Parse.Utils;
 
@@ -13,7 +12,7 @@ namespace CUE4Parse.FileProvider
         protected readonly DirectoryInfo[] _extraDirectories;
         protected readonly SearchOption _searchOption;
 
-        private readonly record struct LooseFileDiscovery(GameFileSet Files, int FilesCount);
+        private readonly record struct LooseFileDiscovery(Dictionary<string, GameFile> Files, int FilesCount);
 
         [Obsolete("Use the other constructors with explicit StringComparer")]
         public DefaultFileProvider(string directory, SearchOption searchOption, bool isCaseInsensitive = false, VersionContainer? versions = null)
@@ -71,7 +70,7 @@ namespace CUE4Parse.FileProvider
         private LooseFileDiscovery IterateFiles(DirectoryInfo directory, SearchOption option)
         {
             var packageCount = 0;
-            var osFiles = new GameFileSet(PathComparer);
+            var osFiles = new Dictionary<string, GameFile>(PathComparer);
 
             if (!directory.Exists) return new LooseFileDiscovery(osFiles, packageCount);
 
@@ -91,7 +90,6 @@ namespace CUE4Parse.FileProvider
             // In .uproject mode, we must recursively look for files
             option = uproject != null ? SearchOption.AllDirectories : option;
 
-            var onDemandTocs = new List<string>();
             foreach (var file in directory.EnumerateFiles("*.*", option))
             {
                 var upperExt = file.Extension.SubstringAfter('.').ToUpper();
@@ -112,7 +110,8 @@ namespace CUE4Parse.FileProvider
 
                 if (uproject is null && OnDemandOptions is not null && upperExt is "UONDEMANDTOC")
                 {
-                    onDemandTocs.Add(file.FullName);
+                    var ioChunkTok = new IoChunkToc(file.FullName, Versions);
+                    RegisterVfs(ioChunkTok);
                     continue;
                 }
 
@@ -129,17 +128,7 @@ namespace CUE4Parse.FileProvider
                     packageCount++;
 
                 var osFile = new OsGameFile(directory, file, mountPoint, Versions);
-                osFiles.Set(osFile);
-            }
-
-            var buffer = Array.Empty<byte>();
-            foreach (var file in onDemandTocs)
-            {
-                using var stream = File.OpenRead(file);
-                var length = (int) stream.Length;
-                if (buffer.Length < length) buffer = new byte[length];
-                stream.ReadExactly(buffer, 0, length);
-                RegisterVfs(new IoChunkToc(new FByteArchive(file, buffer, length, Versions)));
+                osFiles[osFile.Path] = osFile;
             }
 
             return new LooseFileDiscovery(osFiles, packageCount);
