@@ -26,8 +26,13 @@ public sealed class PackageRefIndex
     /// <summary>Number of packages that have a store entry.</summary>
     public int PackageCount => _dependencies.Count;
 
-    private PackageRefIndex(Dictionary<FPackageId, FPackageId[]> dependencies, IReadOnlyDictionary<FPackageId, GameFile> files, Dictionary<FPackageId, GameFile[]> copies)
+    /// <summary>Containers with packages whose header can't be read: what those packages import isn't known.</summary>
+    public IReadOnlyList<(string Name, string Reason)> SkippedContainers { get; }
+
+    private PackageRefIndex(Dictionary<FPackageId, FPackageId[]> dependencies, IReadOnlyDictionary<FPackageId, GameFile> files, Dictionary<FPackageId, GameFile[]> copies,
+        IReadOnlyList<(string, string)> skipped)
     {
+        SkippedContainers = skipped;
         _dependencies = dependencies;
         _files = files;
         _copies = copies;
@@ -56,7 +61,8 @@ public sealed class PackageRefIndex
         var optional = new Dictionary<FPackageId, FPackageId[]>();
         var several = new HashSet<FPackageId>();
 
-        var ordered = readers.OfType<IoStoreReader>().Where(r => r.ContainerHeader != null)
+        var skipped = new List<(string, string)>();
+        var ordered = readers.OfType<IoStoreReader>().Where(HasHeader)
             .OrderByDescending(r => r.ReadOrder).ThenBy(r => r.Path, StringComparer.OrdinalIgnoreCase).ToList();
         foreach (var reader in ordered)
         {
@@ -99,7 +105,23 @@ public sealed class PackageRefIndex
             if (files.Length > 1) copies[id] = files;
         }
 
-        return new PackageRefIndex(dependencies, activeFiles, copies);
+        return new PackageRefIndex(dependencies, activeFiles, copies, skipped);
+
+        // One damaged container mustn't take the others with it.
+        bool HasHeader(IoStoreReader reader)
+        {
+            var reason = "it has no container header";
+            try
+            {
+                if (reader.ContainerHeader != null) return true;
+            }
+            catch (Exception e)
+            {
+                reason = e.GetBaseException().Message;
+            }
+            if (reader.PackageIdIndex.Count > 0) skipped.Add((reader.Name, reason));
+            return false;
+        }
     }
 
     /// <summary>Package id of an IoStore package file, without loading it.</summary>
