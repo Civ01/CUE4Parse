@@ -11,6 +11,8 @@ namespace CUE4Parse.UE4.Assets.Objects;
 public class UScriptSet
 {
     public readonly List<FPropertyTagType> Properties;
+    /// <summary>Elements of the parent's set that aren't in this one: only the difference is saved.</summary>
+    public List<FPropertyTagType>? RemovedElements;
 
     public UScriptSet() => Properties = [];
 
@@ -63,7 +65,7 @@ public class UScriptSet
             var numElementsToRemove = Ar.Read<int>();
             for (var i = 0; i < numElementsToRemove; i++)
             {
-                FPropertyTagType.ReadPropertyTagType(Ar, innerType, tagData.InnerTypeData, ReadType.ARRAY);
+                if (FPropertyTagType.ReadPropertyTagType(Ar, innerType, tagData.InnerTypeData, ReadType.ARRAY) is { } element) (RemovedElements ??= []).Add(element);
             }
         }
         if (Ar.Game is GAME_AshesOfCreation && Ar is FAoCDBCReader) Ar.Position += 4;

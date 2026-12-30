@@ -13,6 +13,8 @@ namespace CUE4Parse.UE4.Assets.Objects;
 public class UScriptMap
 {
     public Dictionary<FPropertyTagType, FPropertyTagType?> Properties;
+    /// <summary>Keys of the parent's map that aren't in this one: only the difference is saved.</summary>
+    public List<FPropertyTagType>? RemovedKeys;
 
     public UScriptMap() => Properties = [];
 
@@ -56,7 +58,7 @@ public class UScriptMap
             var numKeysToRemove = Ar.Read<int>();
             for (var i = 0; i < numKeysToRemove; i++)
             {
-                FPropertyTagType.ReadPropertyTagType(Ar, tagData.InnerType, tagData.InnerTypeData, ReadType.MAP);
+                if (FPropertyTagType.ReadPropertyTagType(Ar, tagData.InnerType, tagData.InnerTypeData, ReadType.MAP) is { } key) (RemovedKeys ??= []).Add(key);
             }
         }
 

@@ -110,6 +110,7 @@ public abstract class AbstractUePackage : UObject, IPackage
         }
         catch (Exception e)
         {
+            obj.ReadError = e;
             if (Globals.FatalObjectSerializationErrors)
             {
                 throw new ParserException($"Could not read {obj.ExportType} named {obj.Name} correctly", e);

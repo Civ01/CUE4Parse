@@ -97,6 +97,8 @@ public class UObject : AbstractPropertyHolder
     public FStructFallback? SerializedSparseClassData;
     // field for any custom data
     public object? CustomGameData;
+    /// <summary>Why reading stopped halfway; what was read before that is there.</summary>
+    [JsonIgnore] public Exception? ReadError { get; internal set; }
 
     // public FObjectExport Export;
     public IPackage? Owner => Outer?.Package;
