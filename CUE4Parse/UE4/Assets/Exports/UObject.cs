@@ -212,7 +212,7 @@ public class UObject : AbstractPropertyHolder
                 }
             }
 
-            DeserializePropertiesTagged(Properties = [], Ar, false);
+            DeserializePropertiesTagged(Properties = [], Ar, false, Class);
         }
 
         if (Ar.Game is GAME_PUBGNewState)
@@ -406,7 +406,7 @@ public class UObject : AbstractPropertyHolder
         } while (it.MoveNext());
     }
 
-    internal static void DeserializePropertiesTagged(List<FPropertyTag> properties, FAssetArchive Ar, bool isStruct)
+    internal static void DeserializePropertiesTagged(List<FPropertyTag> properties, FAssetArchive Ar, bool isStruct, ResolvedObject? type = null)
     {
         if (!isStruct && Ar.Ver >= EUnrealEngineObjectUE5Version.PROPERTY_TAG_EXTENSION_AND_OVERRIDABLE_SERIALIZATION)
         {
@@ -423,6 +423,7 @@ public class UObject : AbstractPropertyHolder
             var tag = new FPropertyTag(Ar, true);
             if (tag.Name.IsNone)
                 break;
+            tag.ReadWithDeclaredType(Ar, type);
             properties.Add(tag);
         }
     }
