@@ -8,8 +8,8 @@ namespace CUE4Parse.UE4.Assets.Objects;
 internal static class StructContainers
 {
     /// <summary>
-    /// Before 5.4 a map's or set's tag says that it holds structs, but not which. One that couldn't be read because of that is read again with
-    /// the type its class declares. What can be read without it isn't touched.
+    /// From 4.25 to 5.3 a map's or set's tag says that it holds structs, but not which. One that couldn't be read because of that is read again with
+    /// the type its class declares (Blueprint classes before 4.25 keep that elsewhere). What can be read without it isn't touched.
     /// </summary>
     public static void ReadWithDeclaredType(this FPropertyTag tag, FAssetArchive Ar, ResolvedObject? ownerClass)
     {
